@@ -38,6 +38,7 @@ class Settings:
     broker_panel_enabled: bool = os.getenv("BROKER_PANEL_ENABLED", "false").lower() in {"1", "true", "yes", "on"}
     prometheus_internal_url: str = os.getenv("PROMETHEUS_INTERNAL_URL", "http://localhost:9090").rstrip("/")
     grafana_internal_url: str = os.getenv("GRAFANA_INTERNAL_URL", "http://localhost:3000").rstrip("/")
+    n8n_moderation_webhook_url: str = os.getenv("N8N_MODERATION_WEBHOOK_URL", "").strip()
 
 
 settings = Settings()

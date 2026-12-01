@@ -1,8 +1,10 @@
 """HTTP controllers for broker listing operations."""
 
 from typing import Annotated
-from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Path, Query, status
 from fastapi.responses import Response
+
+from backend.app.services.moderation_webhook import compute_seller_age_days, dispatch_moderation_webhook
 
 from backend.app.broker.application.listing_use_cases import ListingUseCases, TooManyBulkRequests
 from backend.app.broker.api.listing_dependencies import ListingContext, get_listing_context
@@ -137,12 +139,35 @@ def list_broker_listing_revisions(
 
 
 @router.post("/{listing_id}/publish", response_model=BrokerListingOut)
-def publish_broker_listing(listing_id: Annotated[int, Path(ge=1)], cases: ListingUseCases = Depends(get_listing_use_cases)):
+def publish_broker_listing(
+    listing_id: Annotated[int, Path(ge=1)],
+    background_tasks: BackgroundTasks,
+    context: ListingContext = Depends(get_listing_context),
+    cases: ListingUseCases = Depends(get_listing_use_cases),
+):
     result = _execute(lambda: cases.set_listing_status(
         permission=BrokerPermission.LISTING_PUBLISH, listing_id=listing_id, target_status="active",
     ))
     if result is None:
         raise HTTPException(status_code=404, detail="Broker listing not found")
+    background_tasks.add_task(
+        dispatch_moderation_webhook,
+        {
+            "listing_id": result.listing_id,
+            "category": result.category,
+            "title": result.title,
+            "price": float(result.price or 0.0),
+            "sqft": 1.0,
+            "bedrooms": 0,
+            "bathrooms": 0.0,
+            "seller_id": context.user.id,
+            "seller_verified": bool(getattr(context.user, "is_email_verified", False)),
+            "seller_age_days": compute_seller_age_days(getattr(context.user, "created_at", None)),
+            "description": result.description or "",
+            "property_type_code": 0,
+            "image_urls": list(result.photos or []),
+        },
+    )
     return result
 
 

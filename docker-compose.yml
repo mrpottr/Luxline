@@ -41,6 +41,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
       PROMETHEUS_INTERNAL_URL: ${PROMETHEUS_INTERNAL_URL:-http://prometheus:9090}
       GRAFANA_INTERNAL_URL: ${GRAFANA_INTERNAL_URL:-http://grafana:3000}
+      N8N_MODERATION_WEBHOOK_URL: ${N8N_MODERATION_WEBHOOK_URL:-http://n8n:5678/webhook/listing-submitted}
     depends_on:
       db:
         condition: service_healthy
@@ -112,7 +113,41 @@ services:
       - prometheus
     restart: unless-stopped
 
+  ml-inference:
+    build:
+      context: ./ml-service
+      dockerfile: Dockerfile
+    container_name: luxline-ml-inference
+    environment:
+      MODEL_WEIGHTS_DIR: /models/wf1
+      DATA_DIR: /data
+    volumes:
+      - ./models:/models:ro
+      - ./data:/data
+    ports:
+      - "8001:8001"
+    restart: unless-stopped
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    container_name: luxline-n8n
+    ports:
+      - "5678:5678"
+    environment:
+      N8N_HOST: n8n
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      WEBHOOK_URL: http://localhost:5678/
+      GENERIC_TIMEZONE: Asia/Colombo
+    volumes:
+      - n8n_data:/home/node/.n8n
+    depends_on:
+      - ml-inference
+      - backend
+    restart: unless-stopped
+
 volumes:
   mongo_data:
   prometheus_data:
   grafana_data:
+  n8n_data:

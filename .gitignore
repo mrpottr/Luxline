@@ -19,3 +19,7 @@ build/
 .env
 .env.*
 !.env.example
+
+# ML model weights and feedback data
+models/
+data/

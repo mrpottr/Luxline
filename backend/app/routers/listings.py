@@ -5,7 +5,7 @@ import csv
 import io
 import xml.etree.ElementTree as ET
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 
 from backend.app.db.session import Session, get_db
 from backend.app.dependencies import get_current_user, get_optional_current_user, require_roles
@@ -35,6 +35,7 @@ from backend.app.schemas import (
 )
 from backend.app.utils import slugify
 from backend.app.services.inventory.service import InventoryService
+from backend.app.services.moderation_webhook import compute_seller_age_days, dispatch_moderation_webhook
 
 
 router = APIRouter(prefix="/listings", tags=["listings"])
@@ -65,6 +66,7 @@ def _parse_datetime(value):
 @router.post("", response_model=ListingOut, status_code=status.HTTP_201_CREATED)
 def create_listing(
     payload: ListingCreate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(
         require_roles(UserRole.private_seller, UserRole.business_account, UserRole.super_admin)
@@ -126,6 +128,24 @@ def create_listing(
 
     db.commit()
     db.refresh(listing)
+    background_tasks.add_task(
+        dispatch_moderation_webhook,
+        {
+            "listing_id": listing.id,
+            "category": listing.category.value,
+            "title": listing.title,
+            "price": float(listing.price or 0.0),
+            "sqft": float(listing.square_footage or 1.0),
+            "bedrooms": int(listing.bedrooms or 0),
+            "bathrooms": float(listing.bathrooms or 0.0),
+            "seller_id": current_user.id,
+            "seller_verified": bool(current_user.is_email_verified),
+            "seller_age_days": compute_seller_age_days(getattr(current_user, "created_at", None)),
+            "description": listing.description or "",
+            "property_type_code": 0,
+            "image_urls": [m.url for m in payload.media_items],
+        },
+    )
     return listing
 
 
