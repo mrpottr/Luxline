@@ -20,7 +20,7 @@ import torch.nn as nn
 import torchvision.models as models
 from fastapi import FastAPI
 from PIL import Image, ImageFile
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 ImageFile.LOAD_TRUNCATED_IMAGES = True
 
@@ -30,6 +30,7 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 EMBED_DIM = 512
 MAX_IMGS = 4
+PHOTO_TIMEOUT_SECONDS = 2.0
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 app = FastAPI(title="Luxline WF-1 ML Inference Service", version="1.0.0")
@@ -54,25 +55,27 @@ catboost_model.load_model(str(MODEL_DIR / "catboost_realestate_moderation.cbm"))
 # 2. Request / Response Schemas
 # ---------------------------------------------------------------------------
 class ModerateRequest(BaseModel):
-    listing_id: int
-    category: str = "real_estate"
-    title: str = ""
-    price: float = 0.0
-    sqft: float = 1.0
-    bedrooms: int = 0
-    bathrooms: float = 0.0
-    seller_id: int | str = 0
-    seller_verified: bool = False
-    seller_age_days: int = 30
-    description: str = ""
-    property_type_code: int = 0
-    image_urls: list[str] = []
+    model_config = ConfigDict(extra="ignore")
+
+    listing_id: int | str
+    category: str | None = "real_estate"
+    title: str | None = ""
+    price: float | None = 0.0
+    sqft: float | None = 1.0
+    bedrooms: int | None = 0
+    bathrooms: float | None = 0.0
+    seller_id: int | str | None = 0
+    seller_verified: bool | None = False
+    seller_age_days: int | None = 30
+    description: str | None = ""
+    property_type_code: int | None = 0
+    image_urls: list[str] | None = []
 
 
 class ModerateResponse(BaseModel):
-    listing_id: int
+    listing_id: int | str
     authenticity_score: float
-    raw_score: float
+    raw_score: float | None = None
     decision: str          # APPROVED | NEEDS_REVIEW | REJECTED
     images_used: int
     visual_fallback_used: bool
@@ -81,10 +84,13 @@ class ModerateResponse(BaseModel):
 
 
 class FeedbackRequest(BaseModel):
-    listing_id: int
-    human_label: int       # 1 = authentic/approved, 0 = fake/rejected
-    reviewer: str = "admin"
-    notes: str = ""
+    model_config = ConfigDict(extra="ignore")
+
+    listing_id: int | str
+    model_prediction: float
+    human_ground_truth: int  # 1 approved / 0 rejected
+    reviewer_id: int = 0
+    rejection_reason: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -106,11 +112,13 @@ def route_authenticity_score(score: float, risk_flags: list[str]) -> str:
 def load_image_from_source(src: str) -> Image.Image | None:
     """Supports relative Luxline URLs (/api/...), HTTP(S) URLs, and local file paths."""
     try:
+        if not src or not isinstance(src, str):
+            return None
         if src.startswith("/"):
             backend_base = os.getenv("BACKEND_INTERNAL_URL", "http://backend:8000").rstrip("/")
             src = f"{backend_base}{src}"
         if src.startswith(("http://", "https://")):
-            resp = httpx.get(src, timeout=5.0, follow_redirects=True)
+            resp = httpx.get(src, timeout=PHOTO_TIMEOUT_SECONDS, follow_redirects=True)
             resp.raise_for_status()
             return Image.open(io.BytesIO(resp.content)).convert("RGB")
         if os.path.exists(src):
@@ -125,30 +133,36 @@ def check_blur_laplacian(pil_img: Image.Image) -> float:
     return float(cv2.Laplacian(gray, cv2.CV_64F).var())
 
 
-def extract_visual_vector(image_urls: list[str]) -> tuple[np.ndarray, int, list[str]]:
+def extract_visual_vector(image_urls: list[str] | None) -> tuple[np.ndarray, int, list[str]]:
     tensors = []
     flags: list[str] = []
-    for url in (image_urls or [])[:MAX_IMGS]:
-        img = load_image_from_source(url)
-        if img is None:
-            continue
-        if check_blur_laplacian(img) < 50.0 and "LOW_SHARPNESS_IMAGE" not in flags:
-            flags.append("LOW_SHARPNESS_IMAGE")
-        tensors.append(IMAGE_TRANSFORM(img))
+    try:
+        for url in (image_urls or [])[:MAX_IMGS]:
+            img = load_image_from_source(url)
+            if img is None:
+                continue
+            try:
+                if check_blur_laplacian(img) < 50.0 and "LOW_SHARPNESS_IMAGE" not in flags:
+                    flags.append("LOW_SHARPNESS_IMAGE")
+                tensors.append(IMAGE_TRANSFORM(img))
+            except Exception:
+                continue
 
-    if not tensors:
+        if not tensors:
+            return np.zeros((1, EMBED_DIM), dtype=np.float32), 0, flags
+
+        batch = torch.stack(tensors).to(DEVICE)
+        with torch.no_grad():
+            feats_2048 = resnet(batch).cpu().numpy().astype(np.float32)
+
+        pooled_2048 = np.mean(feats_2048, axis=0, keepdims=True)
+        proj_512 = pca.transform(pooled_2048).astype(np.float32)
+        if proj_512.shape[1] < EMBED_DIM:
+            pad = np.zeros((1, EMBED_DIM - proj_512.shape[1]), dtype=np.float32)
+            proj_512 = np.hstack([proj_512, pad])
+        return proj_512[:, :EMBED_DIM], len(tensors), flags
+    except Exception:
         return np.zeros((1, EMBED_DIM), dtype=np.float32), 0, flags
-
-    batch = torch.stack(tensors).to(DEVICE)
-    with torch.no_grad():
-        feats_2048 = resnet(batch).cpu().numpy().astype(np.float32)
-
-    pooled_2048 = np.mean(feats_2048, axis=0, keepdims=True)
-    proj_512 = pca.transform(pooled_2048).astype(np.float32)
-    if proj_512.shape[1] < EMBED_DIM:
-        pad = np.zeros((1, EMBED_DIM - proj_512.shape[1]), dtype=np.float32)
-        proj_512 = np.hstack([proj_512, pad])
-    return proj_512[:, :EMBED_DIM], len(tensors), flags
 
 
 def build_tabular_vector(req: ModerateRequest) -> np.ndarray:
@@ -183,13 +197,12 @@ def moderate_listing(req: ModerateRequest):
     t0 = time.perf_counter()
     risk_flags: list[str] = []
 
-    # Fast NLP policy check for off-platform phone numbers/links
     if re.search(r"(\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}", req.description or ""):
         risk_flags.append("EXTERNAL_CONTACT_IN_DESCRIPTION")
 
     X_vis, images_used, img_flags = extract_visual_vector(req.image_urls)
     risk_flags.extend(img_flags)
-    visual_fallback_used = bool(np.allclose(X_vis, 0.0))
+    visual_fallback_used = images_used == 0 or bool(np.allclose(X_vis, 0.0))
     if visual_fallback_used:
         risk_flags.append("NO_VERIFIED_IMAGES")
 
@@ -216,9 +229,10 @@ def moderate_listing(req: ModerateRequest):
 def log_feedback(req: FeedbackRequest):
     record = {
         "listing_id": req.listing_id,
-        "human_label": req.human_label,
-        "reviewer": req.reviewer,
-        "notes": req.notes,
+        "model_prediction": req.model_prediction,
+        "human_ground_truth": req.human_ground_truth,
+        "reviewer_id": req.reviewer_id,
+        "rejection_reason": req.rejection_reason,
         "recorded_at": datetime.now(timezone.utc).isoformat(),
     }
     out_file = DATA_DIR / "wf1_feedback.jsonl"

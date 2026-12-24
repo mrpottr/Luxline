@@ -39,6 +39,7 @@ class Settings:
     prometheus_internal_url: str = os.getenv("PROMETHEUS_INTERNAL_URL", "http://localhost:9090").rstrip("/")
     grafana_internal_url: str = os.getenv("GRAFANA_INTERNAL_URL", "http://localhost:3000").rstrip("/")
     n8n_moderation_webhook_url: str = os.getenv("N8N_MODERATION_WEBHOOK_URL", "").strip()
+    n8n_service_token: str = os.getenv("N8N_SERVICE_TOKEN", "").strip()
 
 
 settings = Settings()

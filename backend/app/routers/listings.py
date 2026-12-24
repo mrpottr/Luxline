@@ -35,7 +35,10 @@ from backend.app.schemas import (
 )
 from backend.app.utils import slugify
 from backend.app.services.inventory.service import InventoryService
-from backend.app.services.moderation_webhook import compute_seller_age_days, dispatch_moderation_webhook
+from backend.app.services.moderation_webhook import (
+    build_real_estate_moderation_payload,
+    dispatch_moderation_webhook,
+)
 
 
 router = APIRouter(prefix="/listings", tags=["listings"])
@@ -128,24 +131,24 @@ def create_listing(
 
     db.commit()
     db.refresh(listing)
-    background_tasks.add_task(
-        dispatch_moderation_webhook,
-        {
-            "listing_id": listing.id,
-            "category": listing.category.value,
-            "title": listing.title,
-            "price": float(listing.price or 0.0),
-            "sqft": float(listing.square_footage or 1.0),
-            "bedrooms": int(listing.bedrooms or 0),
-            "bathrooms": float(listing.bathrooms or 0.0),
-            "seller_id": current_user.id,
-            "seller_verified": bool(current_user.is_email_verified),
-            "seller_age_days": compute_seller_age_days(getattr(current_user, "created_at", None)),
-            "description": listing.description or "",
-            "property_type_code": 0,
-            "image_urls": [m.url for m in payload.media_items],
-        },
+    details_map = {**(listing.attributes or {}), **(payload.details or {})}
+    webhook_payload = build_real_estate_moderation_payload(
+        listing_id=listing.id,
+        category=listing.category.value,
+        title=listing.title,
+        price=listing.price,
+        sqft=listing.square_footage or details_map.get("area_value") or details_map.get("square_meters"),
+        bedrooms=listing.bedrooms if listing.bedrooms is not None else details_map.get("bedrooms"),
+        bathrooms=listing.bathrooms if listing.bathrooms is not None else details_map.get("bathrooms"),
+        seller_id=current_user.id,
+        seller_verified=bool(current_user.is_email_verified),
+        seller_created_at=getattr(current_user, "created_at", None),
+        description=listing.description,
+        property_type_code=details_map.get("property_type_code") or details_map.get("property_type_id") or 0,
+        image_urls=[m.url for m in payload.media_items],
     )
+    if webhook_payload is not None:
+        background_tasks.add_task(dispatch_moderation_webhook, webhook_payload)
     return listing
 
 

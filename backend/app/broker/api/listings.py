@@ -4,7 +4,11 @@ from typing import Annotated
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Path, Query, status
 from fastapi.responses import Response
 
-from backend.app.services.moderation_webhook import compute_seller_age_days, dispatch_moderation_webhook
+from backend.app.models import Listing
+from backend.app.services.moderation_webhook import (
+    build_real_estate_moderation_payload,
+    dispatch_moderation_webhook,
+)
 
 from backend.app.broker.application.listing_use_cases import ListingUseCases, TooManyBulkRequests
 from backend.app.broker.api.listing_dependencies import ListingContext, get_listing_context
@@ -150,24 +154,25 @@ def publish_broker_listing(
     ))
     if result is None:
         raise HTTPException(status_code=404, detail="Broker listing not found")
-    background_tasks.add_task(
-        dispatch_moderation_webhook,
-        {
-            "listing_id": result.listing_id,
-            "category": result.category,
-            "title": result.title,
-            "price": float(result.price or 0.0),
-            "sqft": 1.0,
-            "bedrooms": 0,
-            "bathrooms": 0.0,
-            "seller_id": context.user.id,
-            "seller_verified": bool(getattr(context.user, "is_email_verified", False)),
-            "seller_age_days": compute_seller_age_days(getattr(context.user, "created_at", None)),
-            "description": result.description or "",
-            "property_type_code": 0,
-            "image_urls": list(result.photos or []),
-        },
+    base_listing = Listing.objects(id=result.listing_id).first()
+    attrs = (base_listing.attributes or {}) if base_listing else {}
+    webhook_payload = build_real_estate_moderation_payload(
+        listing_id=result.listing_id,
+        category=result.category,
+        title=result.title,
+        price=result.price,
+        sqft=base_listing.square_footage if base_listing else None,
+        bedrooms=base_listing.bedrooms if base_listing else None,
+        bathrooms=base_listing.bathrooms if base_listing else None,
+        seller_id=context.user.id,
+        seller_verified=bool(getattr(context.user, "is_email_verified", False)),
+        seller_created_at=getattr(context.user, "created_at", None),
+        description=result.description,
+        property_type_code=attrs.get("property_type_code") or attrs.get("property_type_id") or 0,
+        image_urls=list(result.photos or []),
     )
+    if webhook_payload is not None:
+        background_tasks.add_task(dispatch_moderation_webhook, webhook_payload)
     return result
 
 
