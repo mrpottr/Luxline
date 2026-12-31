@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { canShowBrokerNavigation, translateBrokerMessage } from './broker';
+import MarketplaceChatbot from './MarketplaceChatbot';
 import './HomePage.css';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
@@ -2333,6 +2334,8 @@ export default function HomePage() {
         <div>Luxline</div>
         <p>Global Luxury Marketplace · 2026 · Built for private buyers and elite agencies</p>
       </footer>
+
+      <MarketplaceChatbot apiBase={API_BASE} />
     </div>
   );
 }

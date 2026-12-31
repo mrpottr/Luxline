@@ -18,6 +18,7 @@ from backend.app.routers import (
     agencies,
     api_keys,
     auth,
+    chatbot,
     health,
     ingestion,
     journal,
@@ -152,6 +153,7 @@ def create_app() -> FastAPI:
     app.include_router(admin_taxonomy.router, prefix=api_prefix)
     app.include_router(admin_fraud.router, prefix=api_prefix)
     app.include_router(admin_cms.router, prefix=api_prefix)
+    app.include_router(chatbot.router, prefix=api_prefix)
 
     if getattr(settings, "broker_panel_enabled", False):
         from backend.app.broker.api import broker_router

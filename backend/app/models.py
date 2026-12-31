@@ -192,7 +192,13 @@ class Listing(Base):
             "model",
             "condition",
             "is_featured",
+            "price_base",
             "created_at",
+            ("category", "status", "moderation_status", "price_base"),
+            ("location_city", "category", "status"),
+            ("category", "year"),
+            ("category", "bedrooms"),
+            ("category", "mileage"),
         ],
     }
 
@@ -211,6 +217,9 @@ class Listing(Base):
     longitude = FloatField()
     currency = StringField(default="USD", max_length=8)
     price = FloatField(required=True)
+    price_base = FloatField()
+    fx_rate_snapshot = FloatField()
+    sold_at = DateTimeField()
     year = IntField()
     make = StringField(max_length=120)
     model = StringField(max_length=120)
@@ -470,6 +479,29 @@ class SavedListing(Base):
     def user(self):
         return User.objects(id=self.user_id).first()
 
+
+class FxRate(Base):
+    """Currency conversion snapshot relative to USD for cross-currency market math."""
+
+    meta = {"collection": "fx_rates", "indexes": [{"fields": ("currency",), "unique": True}]}
+
+    currency = StringField(required=True, max_length=8)
+    rate_to_usd = FloatField(required=True)
+    updated_at = DateTimeField(default=_utcnow)
+
+
+class ChatSession(Base):
+    """Persistent multi-turn Nexora conversation history, tool traces, and idempotency cache."""
+
+    meta = {"collection": "chat_sessions", "indexes": [{"fields": ("session_id",), "unique": True}, "updated_at"]}
+
+    session_id = StringField(required=True, max_length=128)
+    currency = StringField(default="LKR", max_length=8)
+    messages = ListField(DictField(), default=list)
+    idempotency_cache = DictField(default=dict)
+    created_at = DateTimeField(default=_utcnow)
+    updated_at = DateTimeField(default=_utcnow)
+
     @property
     def listing(self):
         return Listing.objects(id=self.listing_id).first()
@@ -487,6 +519,29 @@ class SavedSearch(Base):
     @property
     def user(self):
         return User.objects(id=self.user_id).first()
+
+
+class FxRate(Base):
+    """Currency conversion snapshot relative to USD for cross-currency market math."""
+
+    meta = {"collection": "fx_rates", "indexes": [{"fields": ("currency",), "unique": True}]}
+
+    currency = StringField(required=True, max_length=8)
+    rate_to_usd = FloatField(required=True)
+    updated_at = DateTimeField(default=_utcnow)
+
+
+class ChatSession(Base):
+    """Persistent multi-turn Nexora conversation history, tool traces, and idempotency cache."""
+
+    meta = {"collection": "chat_sessions", "indexes": [{"fields": ("session_id",), "unique": True}, "updated_at"]}
+
+    session_id = StringField(required=True, max_length=128)
+    currency = StringField(default="LKR", max_length=8)
+    messages = ListField(DictField(), default=list)
+    idempotency_cache = DictField(default=dict)
+    created_at = DateTimeField(default=_utcnow)
+    updated_at = DateTimeField(default=_utcnow)
 
 
 class AlertPreference(Base):
@@ -702,6 +757,29 @@ class SocialAccount(Base):
         return User.objects(id=self.user_id).first()
 
 
+class FxRate(Base):
+    """Currency conversion snapshot relative to USD for cross-currency market math."""
+
+    meta = {"collection": "fx_rates", "indexes": [{"fields": ("currency",), "unique": True}]}
+
+    currency = StringField(required=True, max_length=8)
+    rate_to_usd = FloatField(required=True)
+    updated_at = DateTimeField(default=_utcnow)
+
+
+class ChatSession(Base):
+    """Persistent multi-turn Nexora conversation history, tool traces, and idempotency cache."""
+
+    meta = {"collection": "chat_sessions", "indexes": [{"fields": ("session_id",), "unique": True}, "updated_at"]}
+
+    session_id = StringField(required=True, max_length=128)
+    currency = StringField(default="LKR", max_length=8)
+    messages = ListField(DictField(), default=list)
+    idempotency_cache = DictField(default=dict)
+    created_at = DateTimeField(default=_utcnow)
+    updated_at = DateTimeField(default=_utcnow)
+
+
 class TwoFactorChallenge(Base):
     meta = {"collection": "two_factor_challenges", "indexes": ["user_id", "expires_at"]}
 
@@ -716,6 +794,29 @@ class TwoFactorChallenge(Base):
         return User.objects(id=self.user_id).first()
 
 
+class FxRate(Base):
+    """Currency conversion snapshot relative to USD for cross-currency market math."""
+
+    meta = {"collection": "fx_rates", "indexes": [{"fields": ("currency",), "unique": True}]}
+
+    currency = StringField(required=True, max_length=8)
+    rate_to_usd = FloatField(required=True)
+    updated_at = DateTimeField(default=_utcnow)
+
+
+class ChatSession(Base):
+    """Persistent multi-turn Nexora conversation history, tool traces, and idempotency cache."""
+
+    meta = {"collection": "chat_sessions", "indexes": [{"fields": ("session_id",), "unique": True}, "updated_at"]}
+
+    session_id = StringField(required=True, max_length=128)
+    currency = StringField(default="LKR", max_length=8)
+    messages = ListField(DictField(), default=list)
+    idempotency_cache = DictField(default=dict)
+    created_at = DateTimeField(default=_utcnow)
+    updated_at = DateTimeField(default=_utcnow)
+
+
 class EmailVerificationChallenge(Base):
     meta = {"collection": "email_verification_challenges", "indexes": ["user_id", "expires_at"]}
 
@@ -728,3 +829,26 @@ class EmailVerificationChallenge(Base):
     @property
     def user(self):
         return User.objects(id=self.user_id).first()
+
+
+class FxRate(Base):
+    """Currency conversion snapshot relative to USD for cross-currency market math."""
+
+    meta = {"collection": "fx_rates", "indexes": [{"fields": ("currency",), "unique": True}]}
+
+    currency = StringField(required=True, max_length=8)
+    rate_to_usd = FloatField(required=True)
+    updated_at = DateTimeField(default=_utcnow)
+
+
+class ChatSession(Base):
+    """Persistent multi-turn Nexora conversation history, tool traces, and idempotency cache."""
+
+    meta = {"collection": "chat_sessions", "indexes": [{"fields": ("session_id",), "unique": True}, "updated_at"]}
+
+    session_id = StringField(required=True, max_length=128)
+    currency = StringField(default="LKR", max_length=8)
+    messages = ListField(DictField(), default=list)
+    idempotency_cache = DictField(default=dict)
+    created_at = DateTimeField(default=_utcnow)
+    updated_at = DateTimeField(default=_utcnow)

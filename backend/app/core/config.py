@@ -40,6 +40,10 @@ class Settings:
     grafana_internal_url: str = os.getenv("GRAFANA_INTERNAL_URL", "http://localhost:3000").rstrip("/")
     n8n_moderation_webhook_url: str = os.getenv("N8N_MODERATION_WEBHOOK_URL", "").strip()
     n8n_service_token: str = os.getenv("N8N_SERVICE_TOKEN", "").strip()
+    gemini_api_key: str = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
+    nexora_gemini_model: str = os.getenv("NEXORA_GEMINI_MODEL", "gemini-helium").strip()
+    nexora_base_currency: str = os.getenv("NEXORA_BASE_CURRENCY", "LKR").strip().upper()
+    nexora_rate_limit_per_minute: int = int(os.getenv("NEXORA_RATE_LIMIT_PER_MINUTE", "30"))
 
 
 settings = Settings()

@@ -43,6 +43,8 @@ services:
       GRAFANA_INTERNAL_URL: ${GRAFANA_INTERNAL_URL:-http://grafana:3000}
       N8N_MODERATION_WEBHOOK_URL: ${N8N_MODERATION_WEBHOOK_URL:-http://n8n:5678/webhook/listing-submitted}
       N8N_SERVICE_TOKEN: ${N8N_SERVICE_TOKEN:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      NEXORA_GEMINI_MODEL: ${NEXORA_GEMINI_MODEL:-gemini-helium}
     depends_on:
       db:
         condition: service_healthy
